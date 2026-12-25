@@ -77,6 +77,10 @@ Before release, the code was reviewed by Claude, the AI that wrote it. That isn'
 
 Turn off **Open at login** in the menu, quit the app, then delete it from Applications.
 
+## License
+
+[MIT](LICENSE)
+
 ---
 
 Not affiliated with NVIDIA, Activision or Sony. Built with [Claude Code](https://claude.com/claude-code).
