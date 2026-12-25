@@ -23,13 +23,22 @@ Most games and streaming apps already have a mute or push-to-talk key. Those key
 | | Default button | Live indicator |
 |---|---|---|
 | PS4 (DualShock 4) | Touchpad click | Badge and blue light |
-| Xbox with a Share button | Share | Badge |
-| Older Xbox | View | Badge |
+| Xbox over USB | View | Badge |
+| Xbox over Bluetooth | Share, or View if it has no Share button | Badge |
 | PS5 (DualSense) | Touchpad click | Badge |
 
 Xbox controllers have no color light, so they use the badge. You can pick another button in the menu: Share / View, a stick click or a D-pad direction.
 
-**What's been tested:** a DualShock 4 over Bluetooth, on an Apple silicon MacBook Pro with macOS 27.4. **Xbox and PS5 support is written but not yet tested on real controllers**, and neither is the PS4 light over USB. Reports are welcome in the issues.
+**Why View over USB:** in testing on macOS 27.4, the system's USB driver for Xbox controllers left the Share button out of the data it passes on, so apps never saw it. The app switches to View when an Xbox controller is plugged in. The menu shows which button is in use.
+
+**What's been tested,** on an Apple silicon MacBook Pro with macOS 27.4:
+
+- DualShock 4 over Bluetooth: button, light and badge
+- Xbox Series controller over USB: View button and badge
+
+**Not tested yet:** Xbox over Bluetooth, PS5, and the PS4 light over USB. Reports are welcome in the issues.
+
+If an Xbox controller is connected but no button responds, it may still be linked to another device, such as a TV. Unplug it, hold the Xbox button until the light goes off, then plug it back in.
 
 ## How it works, and where BlackHole fits in
 

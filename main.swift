@@ -69,6 +69,13 @@ func inputs() -> [AudioDeviceID] {
 }
 func isVirtual(_ d: AudioDeviceID) -> Bool { number(d, kAudioDevicePropertyTransportType) == kAudioDeviceTransportTypeVirtual }
 
+/// macOS's USB driver for Xbox controllers drops the Share button from its reports, so apps never see it.
+func xboxOnUSB() -> Bool {
+    let m = IOHIDManagerCreate(kCFAllocatorDefault, 0)
+    IOHIDManagerSetDeviceMatching(m, [kIOHIDVendorIDKey: 0x045E, kIOHIDTransportKey: "USB"] as CFDictionary)
+    return ((IOHIDManagerCopyDevices(m) as? Set<IOHIDDevice>) ?? []).isEmpty == false
+}
+
 // MARK: DualShock 4 light
 /// Writes the light color straight to the controller. GCDeviceLight reports success
 /// here but the light never changes, so HID output reports are used instead.
@@ -158,7 +165,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var hotKey: EventHotKeyRef?
     var signals: [DispatchSourceSignal] = []
     let badge = Badge()
-    // "Main" is the touchpad on PlayStation, Share on newer Xbox controllers and View on older ones.
+    var talkNames: [ObjectIdentifier: String] = [:]   // shown in the menu
+    // The first choice is the touchpad on PlayStation and Share on Xbox, or View on Xbox where Share is missing or on USB.
     let pads = ["Touchpad / Xbox Share", "Share / View", "Left stick click", "Right stick click",
                 "D-pad up", "D-pad down", "D-pad left", "D-pad right", "None"]
     var pad: String { UserDefaults.standard.string(forKey: "pad") ?? pads[0] }
@@ -281,8 +289,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let g = c.extendedGamepad else { return }
         let touchpad = (g as? GCDualShockGamepad)?.touchpadButton ?? (g as? GCDualSenseGamepad)?.touchpadButton
         let xboxShare = (g as? GCXboxGamepad)?.buttonShare
-        let main = touchpad ?? xboxShare ?? g.buttonOptions
-        log("controller: \(c.vendorName ?? "?"), \(c.productCategory), main button: \(touchpad != nil ? "touchpad" : xboxShare != nil ? "Share" : "View")")
+        let usableShare = xboxOnUSB() ? nil : xboxShare
+        let main = touchpad ?? usableShare ?? g.buttonOptions
+        let mainName = touchpad != nil ? "Touchpad" : usableShare != nil ? "Share" : g is GCXboxGamepad ? "View" : "Share / View"
+        talkNames[ObjectIdentifier(c)] = pad == pads[0] ? mainName : pad
+        log("controller: \(c.vendorName ?? "?"), \(c.productCategory), talk button: \(talkNames[ObjectIdentifier(c)] ?? "?")")
         let choices: [(String, GCControllerButtonInput?)] = [
             (pads[0], main), (pads[1], g.buttonOptions), (pads[2], g.leftThumbstickButton), (pads[3], g.rightThumbstickButton),
             (pads[4], g.dpad.up), (pads[5], g.dpad.down), (pads[6], g.dpad.left), (pads[7], g.dpad.right)]
@@ -302,7 +313,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let m = NSMenu()
         m.addItem(withTitle: on ? "Mic is LIVE" : "Mic is off", action: nil, keyEquivalent: "")
         m.addItem(withTitle: "Keyboard: Control-Option-M", action: nil, keyEquivalent: "")
-        let names = GCController.controllers().map { $0.vendorName ?? "Controller" }
+        let names = GCController.controllers().map { "\($0.vendorName ?? "Controller"): \(talkNames[ObjectIdentifier($0)] ?? "no button")" }
         m.addItem(withTitle: names.isEmpty ? "No controller connected" : names.joined(separator: ", "), action: nil, keyEquivalent: "")
         m.addItem(.separator())
         for (t, tag) in [("Input when mic is on", 1), ("Input when mic is off", 0)] {
