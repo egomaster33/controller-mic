@@ -35,8 +35,9 @@ Xbox controllers have no color light, so they use the badge. You can pick anothe
 
 - DualShock 4 over Bluetooth: button, light and badge
 - Xbox Series controller over USB: View button and badge
+- Xbox Series controller over Bluetooth: Share button and badge
 
-**Not tested yet:** Xbox over Bluetooth, PS5, and the PS4 light over USB. Reports are welcome in the issues.
+**Not tested yet:** older Xbox controllers without a Share button, PS5, and the PS4 light over USB. Reports are welcome in the issues.
 
 If an Xbox controller is connected but no button responds, it may still be linked to another device, such as a TV. Unplug it, hold the Xbox button until the light goes off, then plug it back in.
 
