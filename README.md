@@ -1,77 +1,77 @@
-<img src="icon.png" width="128" alt="GFN Push to Talk icon">
+<img src="icon.png" width="128" alt="Controller Mic icon">
 
-# GFN Push to Talk
+# Controller Mic
 
-Push to talk for GeForce NOW on a Mac, from a **PS4 controller** or the keyboard. The controller's light turns bright blue while your mic is live.
+Turn your Mac's microphone on and off with a **game controller button**, and always see whether it's on.
 
-It's a small menu bar app. Your Mac's input stays on a silent device until you press the talk button. Then it switches to the built-in mic, and switches back when you're done.
+Press the button and your Mac's input switches from a silent device to the built-in mic. Press again, or let go in hold mode, and it switches back. It's a small menu bar app that isn't tied to any one game or service.
 
-## Why use this instead of the built-in options?
+## Why use this instead of an app's own mute key?
 
-GeForce NOW and many games already have mic controls. They're made for the keyboard, which doesn't help much when you're holding a controller.
-
-| | GeForce NOW (Cmd+M) | Call of Duty: Black Ops 7 on PC (Z) | This app |
-|---|---|---|---|
-| Hold to talk | No, on/off only | Yes | Yes |
-| Press once on, again off | Yes | Not checked | Yes |
-| Controller button | None found | None found | Touchpad, Share or D-pad |
-| Live indicator on the controller | None found | None found | Blue light |
-| Switches the Mac's input device | No | No | Yes |
-| Works in any GeForce NOW game | Yes | No | Yes, if the game uses open mic |
-
-What that means in practice:
+Most games and streaming apps already have a mute or push-to-talk key. Those keys are usually made for a keyboard, which doesn't help much when you're holding a controller.
 
 - **You can talk without letting go of the controller.**
-- **You can tell when you're live.** The menu bar is hidden in a full-screen game, but the controller's light isn't.
-- **The real mic isn't the selected input until you press the button.** With a silent default input, a game set to open mic has nothing to pick up.
-- **It stops by itself** when you leave GeForce NOW, the controller disconnects, the Mac sleeps or the screen locks. If the app is force-quit while live, it restores your input the next time it opens.
+- **You can see when you're live.** A **MIC ON** badge sits on top of full-screen apps, and a PS4 controller's light turns bright blue.
+- **One button for everything.** You don't have to learn or set up a different key in each app.
+- **The real mic isn't the selected input until you press the button.** With a silent default input, an app set to open mic has nothing to pick up.
+- **It turns off by itself** when a controller disconnects, the Mac sleeps or the screen locks. If the app is force-quit while live, it restores your input the next time it opens.
 
-**When the built-in options are enough:** if you play with a keyboard and are happy with your mic as the default input, use Cmd+M or the game's own key. You don't need this app.
+**When the built-in key is enough:** if you play with a keyboard and are happy with your mic as the default input, use the app's own key. You don't need this.
 
-The comparison was made in December 2026 from [NVIDIA's voice chat page](https://nvidia.custhelp.com/app/answers/detail/a_id/4514/), GeForce NOW 2.0.91 for Mac and published key lists for the game. "None found" means exactly that. If you know of a built-in controller option, please open an issue.
+## Controllers
+
+| | Default button | Live indicator |
+|---|---|---|
+| PS4 (DualShock 4) | Touchpad click | Badge and blue light |
+| Xbox with a Share button | Share | Badge |
+| Older Xbox | View | Badge |
+| PS5 (DualSense) | Touchpad click | Badge |
+
+Xbox controllers have no color light, so they use the badge. You can pick another button in the menu: Share / View, a stick click or a D-pad direction.
+
+**What's been tested:** a DualShock 4 over Bluetooth, on an Apple silicon MacBook Pro with macOS 27.4. **Xbox and PS5 support is written but not yet tested on real controllers**, and neither is the PS4 light over USB. Reports are welcome in the issues.
 
 ## Requirements
 
 - A Mac with a built-in microphone, and Xcode or its Command Line Tools
-- GeForce NOW for Mac
 - A silent input device, such as [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), **selected as your default input** in System Settings > Sound. If the built-in mic is already the default, the app has nothing to switch and does nothing.
-
-Tested on one setup: an Apple silicon MacBook Pro, macOS 27.4 and a DualShock 4 over Bluetooth. The light over USB is written but untested. DualSense buttons should work, but its light isn't supported.
+- An app that uses the Mac's default input and follows it when it changes. If an app has its own microphone setting, choose "Default" or "System" there.
 
 ## Install
 
 ```bash
-git clone https://github.com/egomaster33/gfn-push-to-talk.git
-cd gfn-push-to-talk
+git clone https://github.com/egomaster33/controller-mic.git
+cd controller-mic
 ./build.sh
-open "/Applications/GFN Push to Talk.app"
+open "/Applications/Controller Mic.app"
 ```
 
-In the game, turn voice chat on and choose **open mic**.
+In your game, turn voice chat on and choose **open mic**.
 
 ## Use
 
-- **Controller:** click the touchpad
-- **Keyboard:** `` ` `` (left of 1), only while GeForce NOW is in front
+- **Controller:** press the talk button
+- **Keyboard:** Control-Option-M
 
-Click the mic icon in the menu bar to pick another controller button, choose hold or press-once mode, or turn on **Open at login**.
+Click the mic icon in the menu bar to change the button, choose **Hold to talk** or **Press once on, again off**, hide the badge, or turn on **Open at login**.
 
 Good to know:
 
-- The game still sees the controller button. In Call of Duty the touchpad also opens the scoreboard.
+- The button works in every app, so a press outside a game turns the mic on too.
+- In press-once mode, the mic stays on when you switch apps.
+- The game still sees the button, so pick one that does nothing important there.
 - Wait a beat after pressing. Switching takes about 0.1 seconds.
-- Cmd+M still mutes you inside GeForce NOW, even while the light is blue.
-- The light only follows this app. It won't show a mic you selected yourself.
+- The badge and light only follow this app. They won't show a mic you selected yourself, or a mute inside another app.
 
 ## Privacy and security
 
 - It never records or reads audio. It only changes which input device macOS uses, so it needs no microphone permission.
 - It has no network code.
-- It registers one hotkey and doesn't monitor other typing.
-- It writes a small log of when the mic switched to `~/Library/Logs/GFNPushToTalk.log`. The log stays on your Mac and can include the IDs of your audio devices.
+- It registers one keyboard shortcut and doesn't monitor other typing.
+- It writes a small log of when the mic switched to `~/Library/Logs/ControllerMic.log`. The log stays on your Mac and can include the IDs of your audio devices.
 - `build.sh` signs the app locally. It isn't notarized by Apple, so build it from source rather than trusting a copy from someone else.
 
-Before release, the code was reviewed by Claude, the AI that wrote it. That isn't an independent audit.
+The code was reviewed by Claude, the AI that wrote it. That isn't an independent audit.
 
 ## Uninstall
 
@@ -83,4 +83,4 @@ Turn off **Open at login** in the menu, quit the app, then delete it from Applic
 
 ---
 
-Not affiliated with NVIDIA, Activision or Sony. Built with [Claude Code](https://claude.com/claude-code).
+Not affiliated with Sony or Microsoft. Built with [Claude Code](https://claude.com/claude-code).

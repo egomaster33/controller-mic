@@ -1,5 +1,5 @@
-// GFN Push to Talk: while the talk button is held (and GeForce NOW is in front),
-// the macOS default input is the built-in mic; on release the previous input returns.
+// Controller Mic: a game controller button turns the Mac's built-in mic on and off in any app.
+// On = the built-in mic becomes the macOS default input. Off = the previous input returns.
 import AppKit
 import Carbon.HIToolbox
 import CoreAudio
@@ -9,8 +9,7 @@ import ServiceManagement
 
 let env = ProcessInfo.processInfo.environment
 let micUID = env["PTT_MIC_UID"] ?? "BuiltInMicrophoneDevice"
-let gfnBundleID = "com.nvidia.gfnpc.mall"
-let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/GFNPushToTalk.log")
+let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/ControllerMic.log")
 
 func log(_ s: String) {
     let line = "\(Date()) \(s)\n"
@@ -100,15 +99,47 @@ final class DS4Light {
     }
 }
 
+// MARK: on-screen badge
+/// "MIC ON" in the top right of every screen, above full-screen apps. Clicks pass through it.
+final class Badge {
+    private var panels: [NSPanel] = []
+    func show() {
+        hide()
+        for screen in NSScreen.screens {
+            let size = NSSize(width: 92, height: 28)
+            let p = NSPanel(contentRect: NSRect(x: screen.frame.maxX - size.width - 16, y: screen.frame.maxY - size.height - 44, width: size.width, height: size.height),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.level = .screenSaver
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            p.isOpaque = false; p.backgroundColor = .clear; p.ignoresMouseEvents = true
+            p.hidesOnDeactivate = false; p.isReleasedWhenClosed = false
+            let v = NSView(frame: NSRect(origin: .zero, size: size))
+            v.wantsLayer = true
+            v.layer?.backgroundColor = NSColor(srgbRed: 0, green: 0.2, blue: 0.85, alpha: 0.9).cgColor
+            v.layer?.cornerRadius = size.height / 2
+            let t = NSTextField(labelWithString: "\u{25CF} MIC ON")
+            t.font = .systemFont(ofSize: 13, weight: .bold); t.textColor = .white
+            t.sizeToFit()
+            t.setFrameOrigin(NSPoint(x: (size.width - t.frame.width) / 2, y: (size.height - t.frame.height) / 2))
+            v.addSubview(t); p.contentView = v
+            p.orderFrontRegardless(); panels.append(p)
+        }
+    }
+    func hide() { panels.forEach { $0.close() }; panels = [] }
+}
+
 final class App: NSObject, NSApplicationDelegate {
     var item: NSStatusItem!
     var restoreUID: String?          // non-nil while talking
     var hotKey: EventHotKeyRef?
     var signals: [DispatchSourceSignal] = []
-    let pads = ["Touchpad click", "Share", "D-pad up", "D-pad down", "D-pad left", "D-pad right", "None"]
+    let badge = Badge()
+    // "Main" is the touchpad on PlayStation, Share on newer Xbox controllers and View on older ones.
+    let pads = ["Touchpad / Xbox Share", "Share / View", "Left stick click", "Right stick click",
+                "D-pad up", "D-pad down", "D-pad left", "D-pad right", "None"]
     var pad: String { UserDefaults.standard.string(forKey: "pad") ?? pads[0] }
     var toggleMode: Bool { UserDefaults.standard.bool(forKey: "toggle") }
-    var gfnInFront: Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == gfnBundleID }
+    var showBadge: Bool { UserDefaults.standard.object(forKey: "badge") as? Bool ?? true }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -120,15 +151,13 @@ final class App: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--ledtest") { ledtest(); return }
 
         installKeyHandler()
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(frontChanged), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        frontChanged()
-
         GCController.shouldMonitorBackgroundEvents = true
         NotificationCenter.default.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] n in
-            if let c = n.object as? GCController { self?.attach(c) }
+            if let c = n.object as? GCController { self?.attach(c); self?.refresh() }
         }
-        NotificationCenter.default.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] _ in self?.stopTalking() }
+        NotificationCenter.default.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] _ in self?.stopTalking(); self?.refresh() }
         GCController.controllers().forEach(attach)
+        refresh()
 
         for s in [SIGTERM, SIGINT, SIGHUP] {
             signal(s, SIG_IGN)
@@ -141,10 +170,11 @@ final class App: NSObject, NSApplicationDelegate {
     }
     func applicationWillTerminate(_ n: Notification) { stopTalking() }
 
-    // MARK: controller LED (85% blue while the mic is live, previous color afterwards)
+    // MARK: live indicators: screen badge, and DualShock 4 light (85% blue while the mic is live, previous color afterwards)
     let led = DS4Light()
     func byte(_ v: Float) -> UInt8 { UInt8(max(0, min(1, v.isFinite ? v : 0)) * 255) }
     func setLED(live: Bool) {
+        live && showBadge ? badge.show() : badge.hide()
         if live {
             let old = GCController.controllers().compactMap { $0.light?.color }.first
             led.hold((0, 0, 217), thenRestore: old.map { (byte($0.red), byte($0.green), byte($0.blue)) } ?? (23, 8, 3))
@@ -205,7 +235,7 @@ final class App: NSObject, NSApplicationDelegate {
         refresh()
     }
 
-    // MARK: keyboard (` key, claimed only while GeForce NOW is in front)
+    // MARK: keyboard (Control-Option-M, works in any app)
     func installKeyHandler() {
         var specs = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
                      EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
@@ -213,36 +243,26 @@ final class App: NSObject, NSApplicationDelegate {
             Unmanaged<App>.fromOpaque(ctx!).takeUnretainedValue().button(GetEventKind(e) == UInt32(kEventHotKeyPressed))
             return noErr
         }, 2, &specs, Unmanaged.passUnretained(self).toOpaque(), nil)
+        let r = RegisterEventHotKey(UInt32(kVK_ANSI_M), UInt32(controlKey | optionKey), EventHotKeyID(signature: 0x434D4943, id: 1), GetApplicationEventTarget(), 0, &hotKey)
+        log("keyboard shortcut registered: \(r == noErr)")
     }
-    @objc func frontChanged() {
-        if gfnInFront {
-            if hotKey == nil {
-                let r = RegisterEventHotKey(UInt32(kVK_ANSI_Grave), 0, EventHotKeyID(signature: 0x50545421, id: 1), GetApplicationEventTarget(), 0, &hotKey)
-                log("GeForce NOW in front, key registered: \(r == noErr)")
-            }
-        } else {
-            if let h = hotKey { UnregisterEventHotKey(h); hotKey = nil }
-            stopTalking()
-        }
-    }
-
     // MARK: controller
     func attach(_ c: GCController) {
         guard let g = c.extendedGamepad else { return }
-        log("controller: \(c.vendorName ?? "?") touchpad: \(g is GCDualShockGamepad || g is GCDualSenseGamepad)")
-        func bind(_ b: GCControllerButtonInput?, _ name: String) {
-            // Stop macOS from treating Share as a screenshot gesture when it is the talk button.
-            if name == "Share" { b?.preferredSystemGestureState = pad == "Share" ? .disabled : .enabled }
-            b?.pressedChangedHandler = { [weak self] _, _, down in
-                guard let self, self.pad == name else { return }
-                if down && !self.gfnInFront { return }
-                self.button(down)
-            }
-        }
-        bind((g as? GCDualShockGamepad)?.touchpadButton ?? (g as? GCDualSenseGamepad)?.touchpadButton, "Touchpad click")
-        bind(g.buttonOptions, "Share")
-        bind(g.dpad.up, "D-pad up"); bind(g.dpad.down, "D-pad down")
-        bind(g.dpad.left, "D-pad left"); bind(g.dpad.right, "D-pad right")
+        let touchpad = (g as? GCDualShockGamepad)?.touchpadButton ?? (g as? GCDualSenseGamepad)?.touchpadButton
+        let xboxShare = (g as? GCXboxGamepad)?.buttonShare
+        let main = touchpad ?? xboxShare ?? g.buttonOptions
+        log("controller: \(c.vendorName ?? "?"), \(c.productCategory), main button: \(touchpad != nil ? "touchpad" : xboxShare != nil ? "Share" : "View")")
+        let choices: [(String, GCControllerButtonInput?)] = [
+            (pads[0], main), (pads[1], g.buttonOptions), (pads[2], g.leftThumbstickButton), (pads[3], g.rightThumbstickButton),
+            (pads[4], g.dpad.up), (pads[5], g.dpad.down), (pads[6], g.dpad.left), (pads[7], g.dpad.right)]
+        for (_, b) in choices { b?.pressedChangedHandler = nil }
+        // Share can also be a macOS screenshot gesture: turn that off only for the talk button.
+        g.buttonOptions?.preferredSystemGestureState = .enabled
+        xboxShare?.preferredSystemGestureState = .enabled
+        guard let talk = choices.first(where: { $0.0 == pad })?.1 else { return }
+        talk.preferredSystemGestureState = .disabled
+        talk.pressedChangedHandler = { [weak self] _, _, down in self?.button(down) }
     }
 
     // MARK: menu
@@ -250,8 +270,10 @@ final class App: NSObject, NSApplicationDelegate {
         let on = restoreUID != nil
         item.button?.image = NSImage(systemSymbolName: on ? "mic.fill" : "mic.slash", accessibilityDescription: on ? "Talking" : "Muted")
         let m = NSMenu()
-        m.addItem(withTitle: on ? "Mic is LIVE" : "Push to talk is off", action: nil, keyEquivalent: "")
-        m.addItem(withTitle: "Keyboard: ` (left of 1)", action: nil, keyEquivalent: "")
+        m.addItem(withTitle: on ? "Mic is LIVE" : "Mic is off", action: nil, keyEquivalent: "")
+        m.addItem(withTitle: "Keyboard: Control-Option-M", action: nil, keyEquivalent: "")
+        let names = GCController.controllers().map { $0.vendorName ?? "Controller" }
+        m.addItem(withTitle: names.isEmpty ? "No controller connected" : names.joined(separator: ", "), action: nil, keyEquivalent: "")
         m.addItem(.separator())
         m.addItem(withTitle: "Controller button", action: nil, keyEquivalent: "")
         for p in pads {
@@ -264,10 +286,17 @@ final class App: NSObject, NSApplicationDelegate {
             i.target = self; i.tag = v ? 1 : 0; i.state = v == toggleMode ? .on : .off
         }
         m.addItem(.separator())
+        let o = m.addItem(withTitle: "Show MIC ON badge", action: #selector(toggleBadge), keyEquivalent: "")
+        o.target = self; o.state = showBadge ? .on : .off
         let l = m.addItem(withTitle: "Open at login", action: #selector(toggleLogin), keyEquivalent: "")
         l.target = self; l.state = SMAppService.mainApp.status == .enabled ? .on : .off
         m.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = m
+    }
+    @objc func toggleBadge() {
+        UserDefaults.standard.set(!showBadge, forKey: "badge")
+        restoreUID != nil && showBadge ? badge.show() : badge.hide()
+        refresh()
     }
     @objc func toggleLogin() { setLogin(SMAppService.mainApp.status != .enabled) }
     func setLogin(_ on: Bool) {
@@ -296,7 +325,7 @@ final class App: NSObject, NSApplicationDelegate {
     /// Ends the "held" phase with a screen-sleep notification, which must stop talking.
     func selftest() {
         print("before:", uid(defaultInput())); startTalking()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             print("held:  ", uid(defaultInput())); NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { print("after: ", uid(defaultInput())); NSApp.terminate(nil) }
         }
