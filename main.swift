@@ -1,5 +1,5 @@
-// Controller Mic: a game controller button turns the Mac's built-in mic on and off in any app.
-// On = the built-in mic becomes the macOS default input. Off = the previous input returns.
+// Controller Mic: a game controller button turns the Mac's mic on and off in any app.
+// On = the chosen mic becomes the macOS default input. Off = a silent or previous input returns.
 import AppKit
 import Carbon.HIToolbox
 import CoreAudio
@@ -7,8 +7,12 @@ import GameController
 import IOKit.hid
 import ServiceManagement
 
-let env = ProcessInfo.processInfo.environment
-let micUID = env["PTT_MIC_UID"] ?? "BuiltInMicrophoneDevice"
+let builtInUID = "BuiltInMicrophoneDevice"
+let blackHoleUID = "BlackHole2ch_UID"
+/// Input used while the mic is on.
+var micUID: String { UserDefaults.standard.string(forKey: "onUID") ?? builtInUID }
+/// Input used while the mic is off. nil = go back to whatever was selected before.
+var offUID: String? { UserDefaults.standard.string(forKey: "offUID") }
 let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/ControllerMic.log")
 
 func log(_ s: String) {
@@ -36,14 +40,34 @@ func uid(_ d: AudioDeviceID) -> String {
     guard AudioObjectGetPropertyData(d, &a, 0, nil, &n, &s) == noErr, let s else { return "" }
     return s.takeRetainedValue() as String
 }
-func device(uid want: String) -> AudioDeviceID? {
+func allDevices() -> [AudioDeviceID] {
     var a = addr(kAudioHardwarePropertyDevices), n = UInt32(0)
     let sys = AudioObjectID(kAudioObjectSystemObject)
-    guard AudioObjectGetPropertyDataSize(sys, &a, 0, nil, &n) == noErr else { return nil }
+    guard AudioObjectGetPropertyDataSize(sys, &a, 0, nil, &n) == noErr else { return [] }
     var ds = [AudioDeviceID](repeating: 0, count: Int(n) / 4)
-    guard AudioObjectGetPropertyData(sys, &a, 0, nil, &n, &ds) == noErr else { return nil }
-    return ds.first { uid($0) == want }
+    guard AudioObjectGetPropertyData(sys, &a, 0, nil, &n, &ds) == noErr else { return [] }
+    return ds
 }
+func device(uid want: String) -> AudioDeviceID? { allDevices().first { uid($0) == want } }
+func number(_ d: AudioDeviceID, _ s: AudioObjectPropertySelector) -> UInt32 {
+    var a = addr(s), v = UInt32(0), n = UInt32(4)
+    return AudioObjectGetPropertyData(d, &a, 0, nil, &n, &v) == noErr ? v : 0
+}
+func name(_ d: AudioDeviceID) -> String {
+    var a = addr(kAudioObjectPropertyName), s: Unmanaged<CFString>?, n = UInt32(MemoryLayout<CFString?>.size)
+    guard AudioObjectGetPropertyData(d, &a, 0, nil, &n, &s) == noErr, let s else { return "Unknown" }
+    return s.takeRetainedValue() as String
+}
+/// Selectable inputs, without the hidden devices macOS creates for itself.
+func inputs() -> [AudioDeviceID] {
+    allDevices().filter { d in
+        var a = addr(kAudioDevicePropertyStreams), n = UInt32(0)
+        a.mScope = kAudioObjectPropertyScopeInput
+        return AudioObjectGetPropertyDataSize(d, &a, 0, nil, &n) == noErr && n > 0
+            && number(d, kAudioDevicePropertyIsHidden) == 0 && !uid(d).hasPrefix("CADefaultDevice")
+    }
+}
+func isVirtual(_ d: AudioDeviceID) -> Bool { number(d, kAudioDevicePropertyTransportType) == kAudioDeviceTransportTypeVirtual }
 
 // MARK: DualShock 4 light
 /// Writes the light color straight to the controller. GCDeviceLight reports success
@@ -128,7 +152,7 @@ final class Badge {
     func hide() { panels.forEach { $0.close() }; panels = [] }
 }
 
-final class App: NSObject, NSApplicationDelegate {
+final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var item: NSStatusItem!
     var restoreUID: String?          // non-nil while talking
     var hotKey: EventHotKeyRef?
@@ -212,18 +236,24 @@ final class App: NSObject, NSApplicationDelegate {
         guard restoreUID == nil else { return }
         guard let mic = device(uid: micUID) else { log("mic not found"); NSSound.beep(); return }
         let before = defaultInput()
-        guard before != mic else { return }   // already on the mic: leave it alone
-        let old = uid(before)
+        let old: String
+        if before == mic {
+            // The mic was already on without us. With an "off" input chosen, take over; otherwise leave it alone.
+            guard let off = offUID, off != micUID, device(uid: off) != nil else { return }
+            old = off
+        } else { old = uid(before) }
         // Saved before switching, so a crash can't leave the mic on for good.
         UserDefaults.standard.set(old, forKey: "liveRestore"); UserDefaults.standard.set(micUID, forKey: "liveMic")
         if setDefaultInput(mic) { restoreUID = old; setLED(live: true); log("talk ON") } else { log("switch failed") }
         refresh()
+        // In press-once mode, a press while the mic is already on means "turn it off".
+        if before == mic && toggleMode { stopTalking() }
     }
     func stopTalking() {
         guard let u = restoreUID else { return }
         // If the input was changed by hand while talking, respect that.
         if uid(defaultInput()) == micUID {
-            guard let d = device(uid: u) ?? device(uid: "BlackHole2ch_UID"), setDefaultInput(d) else {
+            guard let d = [offUID, u, blackHoleUID].compactMap({ $0 }).filter({ $0 != micUID }).lazy.compactMap(device(uid:)).first, setDefaultInput(d) else {
                 // Still on the mic: keep the light and icon showing live. Pressing again retries.
                 log("RESTORE FAILED, mic still live"); NSSound.beep(); return
             }
@@ -275,6 +305,12 @@ final class App: NSObject, NSApplicationDelegate {
         let names = GCController.controllers().map { $0.vendorName ?? "Controller" }
         m.addItem(withTitle: names.isEmpty ? "No controller connected" : names.joined(separator: ", "), action: nil, keyEquivalent: "")
         m.addItem(.separator())
+        for (t, tag) in [("Input when mic is on", 1), ("Input when mic is off", 0)] {
+            let i = m.addItem(withTitle: t, action: nil, keyEquivalent: "")
+            let sub = NSMenu(title: t); sub.delegate = self; sub.autoenablesItems = false
+            i.submenu = sub; i.tag = tag
+        }
+        m.addItem(.separator())
         m.addItem(withTitle: "Controller button", action: nil, keyEquivalent: "")
         for p in pads {
             let i = m.addItem(withTitle: p, action: #selector(pickPad(_:)), keyEquivalent: "")
@@ -292,6 +328,33 @@ final class App: NSObject, NSApplicationDelegate {
         l.target = self; l.state = SMAppService.mainApp.status == .enabled ? .on : .off
         m.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = m
+    }
+    /// Fills the two input submenus when they open, so newly connected devices show up.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let on = menu.title == "Input when mic is on"
+        let chosen = on ? micUID : offUID, other = on ? offUID : micUID
+        menu.removeAllItems()
+        func add(_ title: String, _ id: String?, enabled: Bool = true) {
+            let i = menu.addItem(withTitle: title, action: on ? #selector(pickOn(_:)) : #selector(pickOff(_:)), keyEquivalent: "")
+            i.target = self; i.representedObject = id; i.state = id == chosen ? .on : .off; i.isEnabled = enabled
+        }
+        if !on { add("Whatever was selected before", nil); menu.addItem(.separator()) }
+        let ds = inputs()
+        for d in ds {
+            // A real microphone as the "off" input means apps can still hear you.
+            add(name(d) + (!on && !isVirtual(d) ? " (real mic, can still be heard)" : ""), uid(d), enabled: uid(d) != other)
+        }
+        if let c = chosen, !ds.contains(where: { uid($0) == c }) { add("Chosen input (not connected)", c) }
+    }
+    @objc func pickOn(_ i: NSMenuItem) {
+        guard let id = i.representedObject as? String else { return }
+        stopTalking(); UserDefaults.standard.set(id, forKey: "onUID"); log("on input: \(id)")
+    }
+    @objc func pickOff(_ i: NSMenuItem) {
+        stopTalking()
+        guard let id = i.representedObject as? String else { UserDefaults.standard.removeObject(forKey: "offUID"); log("off input: previous"); return }
+        UserDefaults.standard.set(id, forKey: "offUID"); log("off input: \(id)")
+        if let d = device(uid: id) { setDefaultInput(d) }   // the mic is off now, so apply it now
     }
     @objc func toggleBadge() {
         UserDefaults.standard.set(!showBadge, forKey: "badge")
@@ -321,10 +384,10 @@ final class App: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 11) { NSApp.terminate(nil) }
     }
 
-    /// Set PTT_MIC_UID to a silent device to run this without opening the real mic.
+    /// Pass "-onUID <silent device>" to run this without opening the real mic.
     /// Ends the "held" phase with a screen-sleep notification, which must stop talking.
     func selftest() {
-        print("before:", uid(defaultInput())); startTalking()
+        print("before:", uid(defaultInput())); button(true)
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             print("held:  ", uid(defaultInput())); NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.screensDidSleepNotification, object: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { print("after: ", uid(defaultInput())); NSApp.terminate(nil) }

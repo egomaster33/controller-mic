@@ -4,7 +4,7 @@
 
 Turn your Mac's microphone on and off with a **game controller button**, and always see whether it's on.
 
-Press the button and your Mac's input switches from a silent device to the built-in mic. Press again, or let go in hold mode, and it switches back. It's a small menu bar app that isn't tied to any one game or service.
+Press the button and your Mac's input switches from a silent device to your mic. Press again, or let go in hold mode, and it switches back. It's a small menu bar app that isn't tied to any one game or service.
 
 ## Why use this instead of an app's own mute key?
 
@@ -31,10 +31,33 @@ Xbox controllers have no color light, so they use the badge. You can pick anothe
 
 **What's been tested:** a DualShock 4 over Bluetooth, on an Apple silicon MacBook Pro with macOS 27.4. **Xbox and PS5 support is written but not yet tested on real controllers**, and neither is the PS4 light over USB. Reports are welcome in the issues.
 
+## How it works, and where BlackHole fits in
+
+A Mac has one default input at a time. Apps that follow it hear whatever that device hears. This app turns your mic "on" and "off" by changing which device that is:
+
+| | Default input | What apps hear |
+|---|---|---|
+| **Mic on** | Your real mic | You |
+| **Mic off** | A silent device, such as BlackHole 2ch | Nothing |
+
+[BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole) is a free virtual audio device. It has no microphone: it passes along only the sound that another app plays *into* it. If nothing plays into it, it's silent, which makes it a good "off" position. The game still sees a working input, so it doesn't complain about a missing mic.
+
+Two things to know:
+
+- **If you send sound to BlackHole**, for example to record your Mac's audio, apps will hear that sound while your mic is "off".
+- **BlackHole isn't required.** Any input that stays silent works. A real microphone doesn't: apps could still hear you, so the menu labels those.
+
+### Choosing the inputs
+
+Click the mic icon in the menu bar:
+
+- **Input when mic is on:** the built-in mic by default. A Bluetooth headset's mic works too, but it usually lowers the headset's sound quality while it's in use.
+- **Input when mic is off:** by default, whatever was selected before you pressed the button. Choose BlackHole 2ch here to always end up on it, even if your real mic was already selected when you pressed.
+
 ## Requirements
 
-- A Mac with a built-in microphone, and Xcode or its Command Line Tools
-- A silent input device, such as [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole), **selected as your default input** in System Settings > Sound. If the built-in mic is already the default, the app has nothing to switch and does nothing.
+- A Mac with a microphone, and Xcode or its Command Line Tools
+- A silent input device, such as [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole). Select it as your default input in System Settings > Sound, or choose it under **Input when mic is off**.
 - An app that uses the Mac's default input and follows it when it changes. If an app has its own microphone setting, choose "Default" or "System" there.
 
 ## Install
@@ -53,7 +76,7 @@ In your game, turn voice chat on and choose **open mic**.
 - **Controller:** press the talk button
 - **Keyboard:** Control-Option-M
 
-Click the mic icon in the menu bar to change the button, choose **Hold to talk** or **Press once on, again off**, hide the badge, or turn on **Open at login**.
+Click the mic icon in the menu bar to change the button or the inputs, choose **Hold to talk** or **Press once on, again off**, hide the badge, or turn on **Open at login**.
 
 Good to know:
 

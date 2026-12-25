@@ -13,7 +13,7 @@ cat > "$A/Contents/Info.plist" <<'P'
 <key>CFBundleName</key><string>Controller Mic</string>
 <key>CFBundleExecutable</key><string>ControllerMic</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>2.0</string>
+<key>CFBundleShortVersionString</key><string>2.1</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSUIElement</key><true/>
 </dict></plist>
